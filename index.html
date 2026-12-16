@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Query Desk: SQL interview practice</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Source+Code+Pro:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f3f6f8;--card:#fff;--ink:#132a3a;--mute:#566b79;--line:#d3dee5;--accent:#0b6e75;--e:#2b7a3d;--m:#96620a;--h:#b0364a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1b24;--card:#172733;--ink:#e4eef3;--mute:#9bb0bd;--line:#2b4150;--accent:#4cc3c9;--e:#6fce84;--m:#e5ad4b;--h:#f28597}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Bricolage Grotesque",system-ui,sans-serif;display:grid;grid-template-columns:240px minmax(0,1fr)}
+aside{padding:24px;border-right:1px solid var(--line)}
+aside h2{font-size:1.3rem;margin:0 0 20px}
+pre,code{font-family:"Source Code Pro",monospace;font-size:.85rem}
+pre{overflow-x:auto;margin:0;white-space:pre-wrap}
+main{padding:32px 24px;max-width:860px;width:100%}
+h1{font-size:clamp(1.8rem,4vw,2.8rem);line-height:1.1;margin:0 0 8px;font-weight:800}
+p{color:var(--mute)}
+progress{width:100%;height:10px;accent-color:var(--accent)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+button,input[type=search]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button{cursor:pointer}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:800}
+input[type=search]{flex:1;min-width:180px}
+.q{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:start;border-bottom:1px solid var(--line);padding:10px 0}
+.q input{width:18px;height:18px;margin-top:4px;accent-color:var(--accent)}
+summary{cursor:pointer}
+.try{display:inline-block;margin-top:8px;color:var(--accent);font-weight:800}
+details pre{background:var(--card);border-left:3px solid var(--accent);padding:12px;margin-top:8px}
+.Easy{color:var(--e)}.Medium{color:var(--m)}.Hard{color:var(--h)}
+.star{border:0;background:none;padding:0 4px;font-size:1.2rem}
+@media(max-width:700px){body{display:block}aside{border:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<aside>
+<h2>Query Desk</h2>
+<p>Every answer uses these tables:</p>
+<pre>employees
+  id, name, email,
+  salary, dept_id,
+  manager_id, hired_on
+
+departments
+  id, name</pre>
+</aside>
+<main>
+<h1>SQL interview practice</h1>
+<p>Try each query yourself, then open it to check. Answers use PostgreSQL syntax.</p>
+<div id="count" aria-live="polite"></div>
+<progress id="prog" value="0"></progress>
+<div class="bar" id="filters"></div>
+<div class="bar"><input type="search" id="search" placeholder="Search questions" aria-label="Search questions"></div>
+<div id="list"></div>
+</main>
+<script>
+// Questions live in questions.json as [level, question, answer]. Add new ones at the end so saved progress stays matched.
+const E="Easy",M="Medium",H="Hard";
+let Q=[];
+let state={done:{},star:{}},filter="All";
+try{state=JSON.parse(localStorage.getItem("querydesk"))||state}catch(_){}
+const $=id=>document.getElementById(id);
+function save(){try{localStorage.setItem("querydesk",JSON.stringify(state))}catch(_){}}
+function progress(){
+  const n=Q.filter((_,i)=>state.done[i]).length;
+  $("count").textContent=`${n} of ${Q.length} solved`;
+  $("prog").max=Q.length;$("prog").value=n;
+}
+function render(){
+  const term=$("search").value.toLowerCase();
+  $("list").textContent="";
+  Q.forEach(([level,text,ans],i)=>{
+    if(filter==="Bookmarked"?!state.star[i]:filter!=="All"&&filter!==level)return;
+    if(!text.toLowerCase().includes(term))return;
+    const row=document.createElement("div");row.className="q";
+    row.innerHTML=`<input type="checkbox" aria-label="Solved"><details><summary></summary><pre></pre><a class="try" target="_blank" rel="noopener">Try it</a></details><span class="${level}">${level}</span><button class="star" aria-label="Bookmark"></button>`;
+    row.querySelector("summary").textContent=text;
+    row.querySelector("pre").textContent=ans;
+    row.querySelector(".try").href="try.html?q="+i;
+    const box=row.querySelector("input"),star=row.querySelector("button");
+    box.checked=!!state.done[i];
+    box.onchange=()=>{state.done[i]=box.checked;save();progress()};
+    star.textContent=state.star[i]?"★":"☆";
+    star.onclick=()=>{state.star[i]=!state.star[i];save();star.textContent=state.star[i]?"★":"☆";if(filter==="Bookmarked")render()};
+    $("list").append(row);
+  });
+  if(!$("list").children.length)$("list").textContent="Nothing here yet. Try another filter or search.";
+}
+["All",E,M,H,"Bookmarked"].forEach(f=>{
+  const b=document.createElement("button");b.textContent=f;b.disabled=true;b.setAttribute("aria-pressed",f===filter);
+  b.onclick=()=>{filter=f;[...$("filters").children].forEach(c=>c.setAttribute("aria-pressed",c===b));render()};
+  $("filters").append(b);
+});
+$("list").textContent="Loading questions…";
+fetch("questions.json",{cache:"no-cache"})
+  .then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})
+  .then(data=>{Q=data;progress();render();$("search").oninput=render;[...$("filters").children].forEach(b=>b.disabled=false)})
+  .catch(()=>{$("list").textContent="Couldn't load the questions. Refresh the page to try again."});
+</script>
+</body>
+</html>

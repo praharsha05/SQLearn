@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Query Desk: try it</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:auto;padding:16px}
+textarea{width:100%;height:50vh;box-sizing:border-box;font:13px/1.5 monospace;padding:10px}
+button{font:inherit;padding:8px 16px;margin:8px 8px 8px 0}
+.out{overflow-x:auto}
+table{border-collapse:collapse}
+th,td{border:1px solid #8886;padding:4px 10px;text-align:left}
+</style>
+</head>
+<body>
+<a href="index.html">Back to all questions</a>
+<h1 id="title">Try SQL</h1>
+<textarea id="sql" spellcheck="false" aria-label="SQL to run">Loading…</textarea>
+<button id="run" disabled>Run</button><button id="copy">Copy all SQL</button>
+<div class="out" id="out" aria-live="polite"></div>
+<script type="module">
+const $=id=>document.getElementById(id);
+const get=async f=>{const r=await fetch(f,{cache:"no-cache"});if(!r.ok)throw new Error("Couldn't load "+f);return r};
+try{
+  const [setup,Q]=await Promise.all([get("setup.sql").then(r=>r.text()),get("questions.json").then(r=>r.json())]);
+  const q=Q[Number(new URLSearchParams(location.search).get("q"))]||Q[0];
+  $("title").textContent=q[1];
+  let sql=setup+"\n-- "+q[1]+"\n"+q[2]+"\n";
+  if(/^\s*DELETE/i.test(q[2]))sql+="SELECT * FROM employees ORDER BY id;\n";
+  $("sql").value=sql;
+  $("run").disabled=false;
+}catch(e){$("sql").value="";$("out").textContent=e.message+". Refresh to try again."}
+
+$("copy").onclick=async()=>{
+  try{await navigator.clipboard.writeText($("sql").value);$("copy").textContent="Copied"}
+  catch(_){$("sql").select();$("copy").textContent="Selected, now copy"}
+};
+$("run").onclick=async()=>{
+  $("run").disabled=true;$("out").textContent="Running… the first run can take a few seconds.";
+  let db;
+  try{
+    const {PGlite}=await import("https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.2.17/dist/index.js");
+    db=new PGlite();
+    const res=(await db.exec($("sql").value,{rowMode:"array"})).filter(r=>r.fields.length).pop();
+    $("out").textContent="";
+    if(!res){$("out").textContent="Done. No rows to show.";return}
+    const t=document.createElement("table");
+    const add=(cells,tag)=>{const tr=t.insertRow();cells.forEach(c=>{const el=document.createElement(tag);
+      el.textContent=c===null?"NULL":c instanceof Date?c.toISOString().slice(0,10):c;tr.append(el)})};
+    add(res.fields.map(f=>f.name),"th");
+    res.rows.forEach(r=>add(r,"td"));
+    $("out").append(t,res.rows.length+" row(s)");
+  }catch(e){$("out").textContent="Error: "+e.message}
+  finally{if(db)await db.close();$("run").disabled=false}
+};
+</script>
+</body>
+</html>
