@@ -69,6 +69,58 @@ def go(i):
     st.session_state.cur = i
 
 
+from urllib.parse import quote
+
+# Original background: soft colour glows over a faint database-table grid.
+BACKGROUND = quote("""<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='1000' preserveAspectRatio='xMidYMid slice'>
+<defs><radialGradient id='a'><stop stop-color='#6d4aff' stop-opacity='.55'/><stop offset='1' stop-color='#6d4aff' stop-opacity='0'/></radialGradient>
+<radialGradient id='b'><stop stop-color='#12b5b0' stop-opacity='.4'/><stop offset='1' stop-color='#12b5b0' stop-opacity='0'/></radialGradient>
+<pattern id='g' width='160' height='40' patternUnits='userSpaceOnUse'><path d='M160 0H0V40' fill='none' stroke='#fff' stroke-opacity='.05'/></pattern></defs>
+<rect width='100%' height='100%' fill='#0d0b1f'/><rect width='100%' height='100%' fill='url(#g)'/>
+<circle cx='1250' cy='150' r='620' fill='url(#a)'/><circle cx='250' cy='900' r='600' fill='url(#b)'/></svg>""")
+
+CSS = f"""<style>
+.stApp {{background: url("data:image/svg+xml,{BACKGROUND}") center/cover fixed;}}
+[data-testid="stHeader"] {{background: transparent;}}
+[data-testid="stSidebar"] {{background: rgba(20,17,45,.88);}}
+.hero {{text-align:center; padding:3rem 0 1.5rem;}}
+.hero h1 {{font-size:clamp(2.2rem,5vw,3.8rem); line-height:1.1;}}
+.hero p {{font-size:1.15rem; opacity:.8;}}
+[data-testid="stVerticalBlockBorderWrapper"] {{border-radius:14px;}}
+</style>"""
+
+
+def enter(i):
+    st.session_state.cur = i
+    st.session_state.view = "practice"
+
+
+def home():
+    st.session_state.view = "home"
+    st.query_params.clear()
+
+
+def landing():
+    st.markdown("<div class='hero'><h1>Get ready for your SQL interview</h1>"
+                "<p>Write a query, run it, and check your answer in the browser.</p></div>", unsafe_allow_html=True)
+    solved = st.session_state.solved
+    todo = next((n for n in range(len(QUESTIONS)) if n not in solved), 0)
+    _, middle, _ = st.columns([2, 1, 2])
+    middle.button("Continue practising" if solved else "Start practising", type="primary",
+                  on_click=enter, args=(todo,), use_container_width=True)
+    st.write("")
+    about = {"Easy": "Select, filter, sort and count.", "Medium": "Joins, grouping and subqueries.",
+             "Hard": "Window functions and recursion."}
+    for col, (lvl, text) in zip(st.columns(3), about.items()):
+        ids = [n for n, q in enumerate(QUESTIONS) if q[0] == lvl]
+        with col.container(border=True):
+            st.subheader(f"{ICONS[lvl]} {lvl}")
+            st.write(text)
+            st.caption(f"{len(solved & set(ids))} of {len(ids)} solved")
+            st.button(f"Practise {lvl.lower()}", key=f"level{lvl}", on_click=enter, args=(ids[0],),
+                      use_container_width=True)
+
+
 st.set_page_config(page_title="Query Desk: SQL interview practice", page_icon="🗃️", layout="wide")
 state = st.session_state
 if "cur" not in state:
@@ -76,9 +128,16 @@ if "cur" not in state:
     state.cur = min(numbers(start), default=0)
     state.solved = numbers(st.query_params.get("solved", ""))
     state.drafts = {}
+    state.view = "practice" if "q" in st.query_params else "home"
+
+st.markdown(CSS, unsafe_allow_html=True)
+if state.view == "home":
+    landing()
+    st.stop()
 
 with st.sidebar:
     st.title("Query Desk")
+    st.button("Home", on_click=home)
     progress = st.empty()
     level = st.radio("Level", ["All", *ICONS], horizontal=True)
     term = st.text_input("Search").lower()
