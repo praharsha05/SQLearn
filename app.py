@@ -181,7 +181,9 @@ else:
     with right:
         schema, solution = st.tabs(["Tables", "Solution"])
         with schema:
-            for name in ("employees", "departments", "customers", "products", "orders", "order_items", "logins"):
+            names = ("employees", "departments", "customers", "products", "orders", "order_items", "logins")
+            used = [n for n in names if re.search(rf"\b{n}\b", answer, re.I)]
+            for name in used or names:
                 st.markdown(f"**{name}**")
                 table(run_sql(f"SELECT * FROM {name}"))
         with solution:
