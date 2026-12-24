@@ -9,6 +9,29 @@ import streamlit as st
 HERE = Path(__file__).parent
 QUESTIONS = json.loads((HERE / "questions.json").read_text(encoding="utf-8"))
 SETUP = (HERE / "setup.sql").read_text(encoding="utf-8")
+def concept_of(sql):
+    s = sql.upper()
+    for name, mark in (("CTEs", "WITH RECURSIVE"), ("Window and partition", "OVER ("), ("Joins", "JOIN"),
+                       ("Subqueries", "(SELECT"), ("Aggregate functions", "COUNT("), ("Aggregate functions", "AVG("),
+                       ("Aggregate functions", "_AGG"), ("Aggregate functions", "PERCENTILE")):
+        if mark in s:
+            return name
+    return "Selects"
+
+
+CONCEPTS = [concept_of(q[2]) for q in QUESTIONS]
+THEORY = set()
+for line in (HERE / "concepts.txt").read_text(encoding="utf-8").splitlines():
+    if line.startswith("# "):
+        concept = line[2:].lstrip("*")
+        if line[2] == "*":
+            THEORY.add(concept)
+    elif line:
+        lvl, text, answer = line.split("|", 2)
+        QUESTIONS.append([{"E": "Easy", "M": "Medium", "H": "Hard"}[lvl], text, answer])
+        CONCEPTS.append(concept)
+
+
 ICONS = {"Easy": "🟢", "Medium": "🟠", "Hard": "🔴"}
 
 
@@ -140,8 +163,9 @@ with st.sidebar:
     st.button("Home", on_click=home)
     progress = st.empty()
     level = st.radio("Level", ["All", *ICONS], horizontal=True)
+    topic = st.selectbox("Concept", ["All", *dict.fromkeys(CONCEPTS)])
     term = st.text_input("Search").lower()
-    shown = [i for i, (lvl, text, _) in enumerate(QUESTIONS) if level in ("All", lvl) and term in text.lower()]
+    shown = [i for i, (lvl, text, _) in enumerate(QUESTIONS) if level in ("All", lvl) and topic in ("All", CONCEPTS[i]) and term in text.lower()]
     question_list = st.container(height=420)
 
 if shown and state.cur not in shown:
@@ -149,49 +173,57 @@ if shown and state.cur not in shown:
 i = state.cur
 lvl, text, answer = QUESTIONS[i]
 
-st.caption(f"{ICONS[lvl]} {lvl} · Question {i + 1} of {len(QUESTIONS)}")
+st.caption(f"{ICONS[lvl]} {lvl} · {CONCEPTS[i]} · Question {i + 1} of {len(QUESTIONS)}")
 st.header(text)
 
-left, right = st.columns([3, 2], gap="large")
-with right:
-    schema, solution = st.tabs(["Tables", "Solution"])
-    with schema:
-        for name in ("employees", "departments"):
-            st.markdown(f"**{name}**")
-            table(run_sql(f"SELECT * FROM {name}"))
-    with solution:
-        if st.toggle("Show answer", key=f"show{i}"):
-            st.code(answer, language="sql")
+if CONCEPTS[i] in THEORY:
+    st.text_area("Say or write your answer first", key=f"sql{i}")
+    if st.toggle("Show model answer", key=f"show{i}"):
+        st.info(answer)
+        if st.button("I got this right", type="primary"):
+            state.solved.add(i)
+else:
+    left, right = st.columns([3, 2], gap="large")
+    with right:
+        schema, solution = st.tabs(["Tables", "Solution"])
+        with schema:
+            for name in ("employees", "departments"):
+                st.markdown(f"**{name}**")
+                table(run_sql(f"SELECT * FROM {name}"))
+        with solution:
+            if st.toggle("Show answer", key=f"show{i}"):
+                st.code(answer, language="sql")
 
-with left:
-    key = f"sql{i}"
-    if key not in state:
-        state[key] = state.drafts.get(i, "")
-    sql = st.text_area("Your query", key=key, height=220, max_chars=5000, placeholder="SELECT ...")
-    state.drafts[i] = sql
-    run_col, check_col = st.columns(2)
-    run = run_col.button("Run query", use_container_width=True)
-    check = check_col.button("Submit answer", type="primary", use_container_width=True)
-    if run or check:
-        if not sql.strip():
-            st.warning("Type a query first.")
-        else:
-            try:
-                result = run_sql(sql)
-                if check:
-                    if matches_answer(result, run_sql(answer), answer):
-                        state.solved.add(i)
-                        st.success("Correct. Marked as solved.")
-                    else:
-                        st.error("Not quite. Check the rows and the column order.")
-                table(result)
-            except Exception as e:
-                st.error(str(e))
-    before, after = st.columns(2)
-    if shown:
-        pos = shown.index(i)
-        before.button("Previous", on_click=go, args=(shown[pos - 1],), disabled=pos == 0, use_container_width=True)
-        after.button("Next", on_click=go, args=(shown[(pos + 1) % len(shown)],), use_container_width=True)
+    with left:
+        key = f"sql{i}"
+        if key not in state:
+            state[key] = state.drafts.get(i, "")
+        sql = st.text_area("Your query", key=key, height=220, max_chars=5000, placeholder="SELECT ...")
+        state.drafts[i] = sql
+        run_col, check_col = st.columns(2)
+        run = run_col.button("Run query", use_container_width=True)
+        check = check_col.button("Submit answer", type="primary", use_container_width=True)
+        if run or check:
+            if not sql.strip():
+                st.warning("Type a query first.")
+            else:
+                try:
+                    result = run_sql(sql)
+                    if check:
+                        if matches_answer(result, run_sql(answer), answer):
+                            state.solved.add(i)
+                            st.success("Correct. Marked as solved.")
+                        else:
+                            st.error("Not quite. Check the rows and the column order.")
+                    table(result)
+                except Exception as e:
+                    st.error(str(e))
+
+before, after = st.columns(2)
+if shown:
+    pos = shown.index(i)
+    before.button("Previous", on_click=go, args=(shown[pos - 1],), disabled=pos == 0, use_container_width=True)
+    after.button("Next", on_click=go, args=(shown[(pos + 1) % len(shown)],), use_container_width=True)
 
 # Sidebar list and progress are drawn last so a new solve shows at once.
 progress.progress(len(state.solved) / len(QUESTIONS), text=f"{len(state.solved)} of {len(QUESTIONS)} solved")
