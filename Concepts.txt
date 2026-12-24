@@ -1,0 +1,82 @@
+# Selects
+E|Show name and email of department 1 staff|SELECT name,email FROM employees WHERE dept_id=1
+E|Show names earning 60000 to 100000 inclusive|SELECT name FROM employees WHERE salary BETWEEN 60000 AND 100000
+E|Show names in departments 2 or 3|SELECT name FROM employees WHERE dept_id IN (2,3)
+E|Show name and salary of the 3 lowest paid, lowest first|SELECT name,salary FROM employees ORDER BY salary LIMIT 3
+M|Show names containing a space|SELECT name FROM employees WHERE name LIKE '% %'
+M|Show name and monthly salary rounded to 2 places|SELECT name,ROUND(salary/12.0,2) FROM employees
+M|Show name and manager_id, using 0 when there is none|SELECT name,COALESCE(manager_id,0) FROM employees
+M|Show each name and its email domain|SELECT name,SPLIT_PART(email,'@',2) FROM employees
+# Aggregate functions
+E|Show total salary of all employees|SELECT SUM(salary) FROM employees
+E|Show the highest and lowest salary|SELECT MAX(salary),MIN(salary) FROM employees
+M|Show dept_id and total salary per department|SELECT dept_id,SUM(salary) FROM employees GROUP BY dept_id
+M|Show dept_id and average salary where the average exceeds 70000|SELECT dept_id,AVG(salary) FROM employees GROUP BY dept_id HAVING AVG(salary)>70000
+M|Count distinct email addresses|SELECT COUNT(DISTINCT email) FROM employees
+M|Count all rows and rows having a manager|SELECT COUNT(*),COUNT(manager_id) FROM employees
+H|In one row, count salaries of at least 100000 and below it|SELECT COUNT(*) FILTER (WHERE salary>=100000),COUNT(*) FILTER (WHERE salary<100000) FROM employees
+H|Show dept_id and the gap between its highest and lowest salary|SELECT dept_id,MAX(salary)-MIN(salary) FROM employees GROUP BY dept_id
+# Joins
+E|Show employee name and department name for Sales|SELECT e.name,d.name FROM employees e JOIN departments d ON d.id=e.dept_id WHERE d.name='Sales'
+M|Show every department name with its headcount, including zero|SELECT d.name,COUNT(e.id) FROM departments d LEFT JOIN employees e ON e.dept_id=d.id GROUP BY d.name
+M|Show names of managers, each once|SELECT DISTINCT m.name FROM employees e JOIN employees m ON m.id=e.manager_id
+M|Show manager name and number of direct reports|SELECT m.name,COUNT(*) FROM employees e JOIN employees m ON m.id=e.manager_id GROUP BY m.id,m.name
+H|Show pairs of names with equal salary, lower id first|SELECT a.name,b.name FROM employees a JOIN employees b ON a.salary=b.salary AND a.id<b.id
+H|Show employees whose manager is in another department, with the manager's name|SELECT e.name,m.name FROM employees e JOIN employees m ON m.id=e.manager_id WHERE e.dept_id<>m.dept_id
+H|Show each name with its manager's manager name, where one exists|SELECT e.name,g.name FROM employees e JOIN employees m ON m.id=e.manager_id JOIN employees g ON g.id=m.manager_id
+H|Show every combination of department name and level 'junior' or 'senior'|SELECT d.name,l.x FROM departments d CROSS JOIN (VALUES ('junior'),('senior')) l(x)
+# Subqueries
+E|Show name of the highest paid employee|SELECT name FROM employees WHERE salary=(SELECT MAX(salary) FROM employees)
+M|Show department names that have employees, using EXISTS|SELECT name FROM departments d WHERE EXISTS (SELECT 1 FROM employees e WHERE e.dept_id=d.id)
+M|Show names of people who manage nobody|SELECT name FROM employees e WHERE NOT EXISTS (SELECT 1 FROM employees r WHERE r.manager_id=e.id)
+H|Show names paid above their own department's average|SELECT name FROM employees e WHERE salary>(SELECT AVG(salary) FROM employees x WHERE x.dept_id=e.dept_id)
+H|Show the third highest distinct salary|SELECT DISTINCT salary FROM employees ORDER BY salary DESC LIMIT 1 OFFSET 2
+H|Show dept_id of the department with the largest salary total|SELECT dept_id FROM employees GROUP BY dept_id ORDER BY SUM(salary) DESC LIMIT 1
+# CTEs
+M|Using a CTE, show dept_id with more than 2 employees|WITH c AS (SELECT dept_id,COUNT(*) n FROM employees GROUP BY dept_id) SELECT dept_id FROM c WHERE n>2
+M|Using a CTE, show name and salary minus company average|WITH a AS (SELECT AVG(salary) v FROM employees) SELECT name,salary-v FROM employees,a
+H|Show ids and names of everyone under employee 2, at any depth|WITH RECURSIVE t AS (SELECT id,name FROM employees WHERE manager_id=2 UNION ALL SELECT e.id,e.name FROM employees e JOIN t ON e.manager_id=t.id) SELECT * FROM t
+H|Generate the numbers 1 to 10|WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<10) SELECT x FROM n
+H|Show the missing employee ids|WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<(SELECT MAX(id) FROM employees)) SELECT x FROM n WHERE x NOT IN (SELECT id FROM employees)
+# Window and partition
+M|Show name, salary and overall salary rank|SELECT name,salary,RANK() OVER (ORDER BY salary DESC) FROM employees
+M|Show name and its department headcount on every row|SELECT name,COUNT(*) OVER (PARTITION BY dept_id) FROM employees
+H|Show name and share of department salary as a percentage, 1 decimal|SELECT name,ROUND(100.0*salary/SUM(salary) OVER (PARTITION BY dept_id),1) FROM employees
+H|Show dept_id and name of the earliest hire in each department|SELECT dept_id,name FROM employees QUALIFY ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY hired_on)=1
+H|Show name and the next lower salary in the same department|SELECT name,LEAD(salary) OVER (PARTITION BY dept_id ORDER BY salary DESC,id) FROM employees
+H|Show name and salary quartile (1 is highest)|SELECT name,NTILE(4) OVER (ORDER BY salary DESC,id) FROM employees
+H|Show name and a 3-row moving average salary by id|SELECT name,AVG(salary) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) FROM employees
+# *Indexing and sargability
+E|What does an index speed up, and what does it cost?|Faster lookups, joins and sorts. It costs storage and slower inserts, updates and deletes.
+M|Clustered vs non-clustered index?|Clustered sets the table's row order, so only one. Non-clustered is a separate structure pointing to rows.
+M|Why is WHERE YEAR(hired_on)=2022 not sargable?|The function hides the column from the index. Use hired_on >= '2022-01-01' AND hired_on < '2023-01-01'.
+M|Can LIKE '%son' use a normal B-tree index?|No, a leading wildcard prevents a range seek.
+H|Index on (dept_id, salary): does filtering only salary use it well?|Usually not. The leftmost column is missing, though some engines can skip-scan.
+H|What is a covering index?|One holding every column the query needs, so the table is not read.
+H|Why might the optimiser ignore an index?|Low selectivity, small table, stale statistics, type mismatch or a function on the column.
+# *Partitioning and sharding
+M|Partitioning vs sharding?|Partitioning splits a table within one database. Sharding spreads rows across servers.
+M|Range, list and hash partitioning?|By value intervals, by named values, or by a hash of the key for even spread.
+H|What is partition pruning?|The engine skips partitions that the filter rules out.
+H|What makes a good shard key?|High cardinality, even load, used by most queries, rarely changes.
+H|Why are cross-shard joins costly?|Data must move over the network and be merged.
+# *Cursors
+E|What is a cursor?|A pointer that processes a result set row by row.
+M|Steps to use an explicit cursor?|Declare, open, fetch in a loop, close.
+M|Why prefer set-based SQL to cursors?|Fewer context switches and the optimiser can plan the whole operation.
+H|What does BULK COLLECT improve?|Fetches many rows per switch between PL/SQL and SQL. Use LIMIT to control memory.
+H|What is a REF CURSOR?|A cursor variable that can be opened for different queries and passed to callers.
+# *PL/SQL
+E|Name the parts of a PL/SQL block.|DECLARE (optional), BEGIN, EXCEPTION (optional), END.
+M|%TYPE vs %ROWTYPE?|%TYPE copies a column or variable type. %ROWTYPE declares a record for a whole row.
+M|When is NO_DATA_FOUND or TOO_MANY_ROWS raised?|When SELECT INTO returns zero rows, or more than one.
+H|What is a mutating table error?|A row-level trigger reads or changes the table being modified. A compound trigger is a common fix.
+H|What does FORALL do?|Sends a batch of DML to the SQL engine at once.
+H|What does PRAGMA AUTONOMOUS_TRANSACTION do?|Lets a block commit or roll back independently of the caller, for example for logging.
+# *Stored procedures and transactions
+E|Procedure vs function?|A function returns a value and can be used in SQL if it follows the rules. A procedure is called to perform actions.
+M|IN, OUT and IN OUT parameters?|Input only, output only, and both.
+M|What is SQL injection in a procedure, and the fix?|Input concatenated into dynamic SQL. Use bind variables.
+M|Explain ACID.|Atomicity, consistency, isolation, durability.
+H|Name the standard isolation levels.|Read uncommitted, read committed, repeatable read, serializable.
+H|How do you avoid deadlocks?|Lock in a consistent order, keep transactions short and retry the victim.
