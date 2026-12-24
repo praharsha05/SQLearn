@@ -2,7 +2,7 @@
 E|Show name and email of department 1 staff|SELECT name,email FROM employees WHERE dept_id=1
 E|Show names earning 60000 to 100000 inclusive|SELECT name FROM employees WHERE salary BETWEEN 60000 AND 100000
 E|Show names in departments 2 or 3|SELECT name FROM employees WHERE dept_id IN (2,3)
-E|Show name and salary of the 3 lowest paid, lowest first|SELECT name,salary FROM employees ORDER BY salary LIMIT 3
+E|Show name and salary of the 3 lowest paid, lowest first|SELECT name,salary FROM employees ORDER BY salary LIMIT 3;
 M|Show names containing a space|SELECT name FROM employees WHERE name LIKE '% %'
 M|Show name and monthly salary rounded to 2 places|SELECT name,ROUND(salary/12.0,2) FROM employees
 M|Show name and manager_id, using 0 when there is none|SELECT name,COALESCE(manager_id,0) FROM employees
@@ -30,7 +30,7 @@ E|Show name of the highest paid employee|SELECT name FROM employees WHERE salary
 M|Show department names that have employees, using EXISTS|SELECT name FROM departments d WHERE EXISTS (SELECT 1 FROM employees e WHERE e.dept_id=d.id)
 M|Show names of people who manage nobody|SELECT name FROM employees e WHERE NOT EXISTS (SELECT 1 FROM employees r WHERE r.manager_id=e.id)
 H|Show names paid above their own department's average|SELECT name FROM employees e WHERE salary>(SELECT AVG(salary) FROM employees x WHERE x.dept_id=e.dept_id)
-H|Show the third highest distinct salary|SELECT DISTINCT salary FROM employees ORDER BY salary DESC LIMIT 1 OFFSET 2
+H|Show the third highest distinct salary|SELECT DISTINCT salary FROM employees ORDER BY salary DESC LIMIT 1 OFFSET 2;
 H|Show dept_id of the department with the largest salary total|SELECT dept_id FROM employees GROUP BY dept_id ORDER BY SUM(salary) DESC LIMIT 1
 # CTEs
 M|Using a CTE, show dept_id with more than 2 employees|WITH c AS (SELECT dept_id,COUNT(*) n FROM employees GROUP BY dept_id) SELECT dept_id FROM c WHERE n>2
@@ -80,3 +80,220 @@ M|What is SQL injection in a procedure, and the fix?|Input concatenated into dyn
 M|Explain ACID.|Atomicity, consistency, isolation, durability.
 H|Name the standard isolation levels.|Read uncommitted, read committed, repeatable read, serializable.
 H|How do you avoid deadlocks?|Lock in a consistent order, keep transactions short and retry the victim.
+# Selects
+H|Show names with department 2 first, then everyone else, each group by id|SELECT name FROM employees ORDER BY CASE WHEN dept_id=2 THEN 0 ELSE 1 END,id;
+H|Show name and manager_id, sorted with missing managers last|SELECT name,manager_id FROM employees ORDER BY manager_id NULLS LAST,id;
+# Aggregate functions
+H|In one row, count hires before 2022 and from 2022 on|SELECT COUNT(*) FILTER (WHERE hired_on<DATE '2022-01-01'),COUNT(*) FILTER (WHERE hired_on>=DATE '2022-01-01') FROM employees
+H|Show the total salary of departments 1 and 2 as two columns|SELECT SUM(CASE WHEN dept_id=1 THEN salary ELSE 0 END),SUM(CASE WHEN dept_id=2 THEN salary ELSE 0 END) FROM employees
+H|Show the percentage of employees earning at least 100000, 1 decimal|SELECT ROUND(100.0*COUNT(*) FILTER (WHERE salary>=100000)/COUNT(*),1) FROM employees
+H|Show salary band (high from 100000, else standard) and headcount|SELECT CASE WHEN salary>=100000 THEN 'high' ELSE 'standard' END,COUNT(*) FROM employees GROUP BY 1
+H|Show the median salary per dept_id|SELECT dept_id,MEDIAN(salary) FROM employees GROUP BY dept_id
+H|Show each salary shared by several people with their names in one string|SELECT salary,STRING_AGG(name,', ' ORDER BY name) FROM employees GROUP BY salary HAVING COUNT(*)>1
+H|Show dept_id where every employee earns over 50000|SELECT dept_id FROM employees GROUP BY dept_id HAVING MIN(salary)>50000
+H|Show dept_id and the share of total company salary, 1 decimal|SELECT dept_id,ROUND(100.0*SUM(salary)/(SELECT SUM(salary) FROM employees),1) FROM employees GROUP BY dept_id
+# Joins
+M|Show department name and total salary|SELECT d.name,SUM(e.salary) FROM employees e JOIN departments d ON d.id=e.dept_id GROUP BY d.name
+M|Show department name and average salary|SELECT d.name,AVG(e.salary) FROM employees e JOIN departments d ON d.id=e.dept_id GROUP BY d.name
+M|Show every department name with total salary, using 0 when empty|SELECT d.name,COALESCE(SUM(e.salary),0) FROM departments d LEFT JOIN employees e ON e.dept_id=d.id GROUP BY d.name
+M|Show department names with at least 3 people|SELECT d.name FROM employees e JOIN departments d ON d.id=e.dept_id GROUP BY d.name HAVING COUNT(*)>=3
+M|Show name and manager name, using 'none' when missing|SELECT e.name,COALESCE(m.name,'none') FROM employees e LEFT JOIN employees m ON m.id=e.manager_id
+M|Show names hired before their manager or after, with both dates|SELECT e.name,e.hired_on,m.hired_on FROM employees e JOIN employees m ON m.id=e.manager_id
+M|Show each name with the salary gap to its manager|SELECT e.name,m.salary-e.salary FROM employees e JOIN employees m ON m.id=e.manager_id
+M|Show Sales names with their manager names|SELECT e.name,m.name FROM employees e JOIN employees m ON m.id=e.manager_id JOIN departments d ON d.id=e.dept_id WHERE d.name='Sales'
+M|Show managers' names with their department names, each once|SELECT DISTINCT m.name,d.name FROM employees e JOIN employees m ON m.id=e.manager_id JOIN departments d ON d.id=m.dept_id
+M|Show the department name of the highest paid employee|SELECT d.name FROM employees e JOIN departments d ON d.id=e.dept_id ORDER BY e.salary DESC LIMIT 1;
+M|Show department name and earliest hire date|SELECT d.name,MIN(e.hired_on) FROM employees e JOIN departments d ON d.id=e.dept_id GROUP BY d.name
+M|Show name and department for employees hired in the last 90 days|SELECT e.name,d.name FROM employees e JOIN departments d ON d.id=e.dept_id WHERE e.hired_on>=CURRENT_DATE-90
+H|Show pairs of names sharing an email, lower id first|SELECT a.name,b.name FROM employees a JOIN employees b ON a.email=b.email AND a.id<b.id
+H|Show pairs of names in department 2, each pair once|SELECT a.name,b.name FROM employees a JOIN employees b ON a.dept_id=b.dept_id AND a.id<b.id WHERE a.dept_id=2
+H|Show pairs of peers with the same manager, lower id first|SELECT a.name,b.name FROM employees a JOIN employees b ON a.manager_id=b.manager_id AND a.id<b.id
+H|Show manager name and total salary of direct reports|SELECT m.name,SUM(e.salary) FROM employees e JOIN employees m ON m.id=e.manager_id GROUP BY m.id,m.name
+H|Show manager name and highest paid direct report's salary|SELECT m.name,MAX(e.salary) FROM employees e JOIN employees m ON m.id=e.manager_id GROUP BY m.id,m.name
+H|Show every employee name with their number of reports, including zero|SELECT m.name,COUNT(e.id) FROM employees m LEFT JOIN employees e ON e.manager_id=m.id GROUP BY m.id,m.name
+H|Show employees hired after their manager, with both names|SELECT e.name,m.name FROM employees e JOIN employees m ON m.id=e.manager_id WHERE e.hired_on>m.hired_on
+H|Show managers who have reports in another department|SELECT DISTINCT m.name FROM employees e JOIN employees m ON m.id=e.manager_id WHERE e.dept_id<>m.dept_id
+H|Show all department and employee matches, keeping empty departments|SELECT d.name,e.name FROM employees e RIGHT JOIN departments d ON d.id=e.dept_id
+H|Show each name and how many colleagues earn more in its department|SELECT e.name,COUNT(x.id) FROM employees e LEFT JOIN employees x ON x.dept_id=e.dept_id AND x.salary>e.salary GROUP BY e.id,e.name
+H|Show names whose manager's manager is Asha|SELECT e.name FROM employees e JOIN employees m ON m.id=e.manager_id JOIN employees g ON g.id=m.manager_id WHERE g.name='Asha'
+# Subqueries
+M|Show names in Bilal's department, excluding Bilal|SELECT name FROM employees WHERE dept_id=(SELECT dept_id FROM employees WHERE name='Bilal') AND name<>'Bilal'
+M|Show names with the same salary as Dev, excluding Dev|SELECT name FROM employees WHERE salary=(SELECT salary FROM employees WHERE name='Dev') AND name<>'Dev'
+M|Show names in Engineering or HR, using IN with a subquery|SELECT name FROM employees WHERE dept_id IN (SELECT id FROM departments WHERE name IN ('Engineering','HR'))
+M|Show departments with no employees, using NOT EXISTS|SELECT name FROM departments d WHERE NOT EXISTS (SELECT 1 FROM employees e WHERE e.dept_id=d.id)
+M|Show names of people who manage someone, using EXISTS|SELECT name FROM employees e WHERE EXISTS (SELECT 1 FROM employees r WHERE r.manager_id=e.id)
+M|Show each name with the company maximum salary|SELECT name,(SELECT MAX(salary) FROM employees) FROM employees
+M|Show each department name with its headcount, using a scalar subquery|SELECT name,(SELECT COUNT(*) FROM employees e WHERE e.dept_id=d.id) FROM departments d
+M|Show names earning more than everyone in Sales|SELECT name FROM employees WHERE salary>ALL (SELECT salary FROM employees WHERE dept_id=2)
+M|Show names earning more than anyone in HR|SELECT name FROM employees WHERE salary>ANY (SELECT salary FROM employees WHERE dept_id=3)
+M|Show the average of the department salary totals|SELECT AVG(t) FROM (SELECT SUM(salary) t FROM employees GROUP BY dept_id) x
+H|Show the top earner in each department, using a correlated subquery|SELECT dept_id,name FROM employees e WHERE salary=(SELECT MAX(salary) FROM employees x WHERE x.dept_id=e.dept_id)
+H|Show the newest hire in each department|SELECT dept_id,name FROM employees e WHERE hired_on=(SELECT MAX(hired_on) FROM employees x WHERE x.dept_id=e.dept_id)
+H|Show names with an email used by someone else|SELECT name FROM employees WHERE email IN (SELECT email FROM employees GROUP BY email HAVING COUNT(*)>1)
+H|Show names earning more than the Sales average but not in Sales|SELECT name FROM employees WHERE dept_id<>2 AND salary>(SELECT AVG(salary) FROM employees WHERE dept_id=2)
+H|Show dept_id whose average salary beats the company average|SELECT dept_id FROM employees GROUP BY dept_id HAVING AVG(salary)>(SELECT AVG(salary) FROM employees)
+H|Show the size of the largest department|SELECT MAX(n) FROM (SELECT COUNT(*) n FROM employees GROUP BY dept_id) x
+H|Show names with exactly two people paid more|SELECT name FROM employees e WHERE (SELECT COUNT(*) FROM employees x WHERE x.salary>e.salary)=2
+H|Show names of managers who out-earn all their reports|SELECT name FROM employees m WHERE EXISTS (SELECT 1 FROM employees r WHERE r.manager_id=m.id) AND salary>(SELECT MAX(salary) FROM employees r WHERE r.manager_id=m.id)
+# CTEs
+M|Using a CTE, show each department name and headcount|WITH c AS (SELECT dept_id,COUNT(*) n,SUM(salary) t,AVG(salary) a,MAX(salary) hi FROM employees GROUP BY dept_id) SELECT d.name,c.n FROM c JOIN departments d ON d.id=c.dept_id
+M|Using a CTE, show names paid above their department average|WITH c AS (SELECT dept_id,COUNT(*) n,SUM(salary) t,AVG(salary) a,MAX(salary) hi FROM employees GROUP BY dept_id) SELECT e.name FROM employees e JOIN c ON c.dept_id=e.dept_id WHERE e.salary>c.a
+M|Using a CTE, show each department's top earner|WITH c AS (SELECT dept_id,COUNT(*) n,SUM(salary) t,AVG(salary) a,MAX(salary) hi FROM employees GROUP BY dept_id) SELECT e.dept_id,e.name FROM employees e JOIN c ON c.dept_id=e.dept_id AND e.salary=c.hi
+M|Using a CTE, show the dept_id with the smallest salary total|WITH c AS (SELECT dept_id,COUNT(*) n,SUM(salary) t,AVG(salary) a,MAX(salary) hi FROM employees GROUP BY dept_id) SELECT dept_id FROM c ORDER BY t LIMIT 1;
+M|Using a CTE, show name and percent of department total, 1 decimal|WITH c AS (SELECT dept_id,COUNT(*) n,SUM(salary) t,AVG(salary) a,MAX(salary) hi FROM employees GROUP BY dept_id) SELECT e.name,ROUND(100.0*e.salary/c.t,1) FROM employees e JOIN c ON c.dept_id=e.dept_id
+H|Show every name with its depth in the hierarchy|WITH RECURSIVE t AS (SELECT id,name,manager_id,1 lvl FROM employees WHERE manager_id IS NULL UNION ALL SELECT e.id,e.name,e.manager_id,t.lvl+1 FROM employees e JOIN t ON e.manager_id=t.id) SELECT name,lvl FROM t
+H|Show names exactly at hierarchy level 3|WITH RECURSIVE t AS (SELECT id,name,manager_id,1 lvl FROM employees WHERE manager_id IS NULL UNION ALL SELECT e.id,e.name,e.manager_id,t.lvl+1 FROM employees e JOIN t ON e.manager_id=t.id) SELECT name FROM t WHERE lvl=3
+H|Count employees at each hierarchy level|WITH RECURSIVE t AS (SELECT id,name,manager_id,1 lvl FROM employees WHERE manager_id IS NULL UNION ALL SELECT e.id,e.name,e.manager_id,t.lvl+1 FROM employees e JOIN t ON e.manager_id=t.id) SELECT lvl,COUNT(*) FROM t GROUP BY lvl
+H|Show the maximum depth of the hierarchy|WITH RECURSIVE t AS (SELECT id,name,manager_id,1 lvl FROM employees WHERE manager_id IS NULL UNION ALL SELECT e.id,e.name,e.manager_id,t.lvl+1 FROM employees e JOIN t ON e.manager_id=t.id) SELECT MAX(lvl) FROM t
+H|Show Farhan and every manager above him|WITH RECURSIVE u AS (SELECT name,manager_id FROM employees WHERE name='Farhan' UNION ALL SELECT e.name,e.manager_id FROM employees e JOIN u ON e.id=u.manager_id) SELECT name FROM u
+H|Show each name with its reporting path from the top|WITH RECURSIVE p AS (SELECT id,name AS path FROM employees WHERE manager_id IS NULL UNION ALL SELECT e.id,p.path||' > '||e.name FROM employees e JOIN p ON e.manager_id=p.id) SELECT path FROM p
+H|Show the total salary of Bilal and everyone under him|WITH RECURSIVE t AS (SELECT id,salary FROM employees WHERE name='Bilal' UNION ALL SELECT e.id,e.salary FROM employees e JOIN t ON e.manager_id=t.id) SELECT SUM(salary) FROM t
+M|Generate the even numbers from 2 to 20|WITH RECURSIVE n(x) AS (SELECT 2 UNION ALL SELECT x+2 FROM n WHERE x<20) SELECT x FROM n
+M|Generate the next 7 dates starting today|WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<6) SELECT CURRENT_DATE+i FROM n
+H|Generate the factorials of 1 to 6|WITH RECURSIVE f(n,v) AS (SELECT 1,1 UNION ALL SELECT n+1,v*(n+1) FROM f WHERE n<6) SELECT n,v FROM f
+H|Show hire years from first to latest hire with hire counts, including zero|WITH RECURSIVE y(v) AS (SELECT MIN(EXTRACT(YEAR FROM hired_on)) FROM employees UNION ALL SELECT v+1 FROM y WHERE v<(SELECT MAX(EXTRACT(YEAR FROM hired_on)) FROM employees)) SELECT v,COUNT(e.id) FROM y LEFT JOIN employees e ON EXTRACT(YEAR FROM e.hired_on)=y.v GROUP BY v
+M|Using two CTEs, show departments whose total exceeds the average total|WITH c AS (SELECT dept_id,COUNT(*) n,SUM(salary) t,AVG(salary) a,MAX(salary) hi FROM employees GROUP BY dept_id), a AS (SELECT AVG(t) v FROM c) SELECT dept_id FROM c,a WHERE t>v
+# Window and partition
+M|Show name and dense salary rank|SELECT name,DENSE_RANK() OVER (ORDER BY salary DESC) FROM employees
+M|Show name and salary rank within its department|SELECT name,RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC) FROM employees
+M|Show name and its department's maximum salary|SELECT name,MAX(salary) OVER (PARTITION BY dept_id) FROM employees
+M|Show name and how far it is below its department's maximum|SELECT name,MAX(salary) OVER (PARTITION BY dept_id)-salary FROM employees
+M|Show name and difference from its department average|SELECT name,salary-AVG(salary) OVER (PARTITION BY dept_id) FROM employees
+M|Show name and the previous hire's name|SELECT name,LAG(name) OVER (ORDER BY hired_on,id) FROM employees
+M|Show name and the next hire date|SELECT name,LEAD(hired_on) OVER (ORDER BY hired_on,id) FROM employees
+M|Show name and hire order within its department|SELECT name,ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY hired_on,id) FROM employees
+M|Show name and a running headcount by hire date|SELECT name,COUNT(*) OVER (ORDER BY hired_on,id) FROM employees
+H|Show name and running salary total within its department by id|SELECT name,SUM(salary) OVER (PARTITION BY dept_id ORDER BY id) FROM employees
+H|Show name and days since the previous hire|SELECT name,hired_on-LAG(hired_on) OVER (ORDER BY hired_on,id) FROM employees
+H|Show the second highest paid per department, ties by id|SELECT dept_id,name FROM employees QUALIFY ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY salary DESC,id)=2
+H|Show the newest hire per department using QUALIFY|SELECT dept_id,name FROM employees QUALIFY ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY hired_on DESC,id)=1
+H|Show the top two earners overall, keeping ties|SELECT name FROM employees QUALIFY RANK() OVER (ORDER BY salary DESC)<=2
+H|Show name and percent rank by salary|SELECT name,PERCENT_RANK() OVER (ORDER BY salary) FROM employees
+H|Show name and cumulative distribution by salary|SELECT name,CUME_DIST() OVER (ORDER BY salary) FROM employees
+H|Show name and the highest paid name in its department, ties by id|SELECT name,FIRST_VALUE(name) OVER (PARTITION BY dept_id ORDER BY salary DESC,id) FROM employees
+H|Show name and the lowest paid name in its department, ties by id|SELECT name,LAST_VALUE(name) OVER (PARTITION BY dept_id ORDER BY salary DESC,id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM employees
+H|Show name and sum of salaries of itself and its neighbours by id|SELECT name,SUM(salary) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM employees
+H|Show name and the running maximum salary by hire date|SELECT name,MAX(salary) OVER (ORDER BY hired_on,id) FROM employees
+H|Show name and salary tercile within the company, ties by id|SELECT name,NTILE(3) OVER (ORDER BY salary DESC,id) FROM employees
+H|Show department name, employee and rank by salary|SELECT d.name,e.name,RANK() OVER (PARTITION BY d.id ORDER BY e.salary DESC) FROM employees e JOIN departments d ON d.id=e.dept_id
+H|Show dept_id, total salary and rank of the department by total|SELECT dept_id,SUM(salary),RANK() OVER (ORDER BY SUM(salary) DESC) FROM employees GROUP BY dept_id
+H|Show name and running percentage of total salary by id, 1 decimal|SELECT name,ROUND(100.0*SUM(salary) OVER (ORDER BY id)/SUM(salary) OVER (),1) FROM employees
+# *Indexing and sargability
+E|Does a primary key usually get an index?|Yes, most databases create a unique index for it automatically.
+M|What is a composite index?|An index on several columns, ordered left to right.
+M|What is index selectivity?|The share of distinct values. Highly selective columns filter more rows.
+M|Rewrite WHERE salary*12>600000 to be sargable.|WHERE salary > 50000. Keep the column alone on one side.
+M|What is the difference between an index seek and a scan?|A seek jumps to matching keys. A scan reads all entries.
+H|When is a bitmap index useful?|Low-cardinality columns in read-heavy analytics, not busy transactional tables.
+H|What is a filtered or partial index?|An index over only the rows that meet a condition.
+H|What causes index fragmentation and how is it fixed?|Inserts, updates and deletes scatter pages. Rebuild or reorganise the index.
+# *Partitioning and sharding
+E|What is horizontal partitioning?|Splitting a table by rows into smaller pieces.
+E|What is vertical partitioning?|Splitting a table by columns, often to separate large or rarely used ones.
+M|Why partition a large table?|Pruning speeds queries and old data can be dropped or archived quickly.
+M|What is a hot partition?|One receiving far more traffic than the others.
+M|Sharding vs replication?|Sharding divides the data. Replication copies it.
+H|What is consistent hashing?|A scheme where adding or removing a node moves only a small share of keys.
+H|What is a local vs global index on a partitioned table?|Local is split like the table. Global spans all partitions.
+# *Cursors
+E|Implicit vs explicit cursor?|The database manages implicit ones. You declare and control explicit ones.
+M|What does %NOTFOUND tell you?|That the last fetch returned no row.
+M|What is a cursor FOR loop?|A loop that opens, fetches and closes the cursor automatically.
+M|What does SQL%ROWCOUNT give?|The number of rows affected by the last implicit cursor statement.
+H|What does FOR UPDATE do in a cursor?|Locks the selected rows until commit or rollback.
+H|What is WHERE CURRENT OF used for?|Updating or deleting the row just fetched by a FOR UPDATE cursor.
+# *PL/SQL
+E|What is PL/SQL?|Oracle's procedural extension of SQL.
+E|How do you assign a value to a variable?|With := or SELECT INTO.
+M|What is an exception handler?|Code in the EXCEPTION section that runs when an error is raised.
+M|What does RAISE_APPLICATION_ERROR do?|Raises a custom error numbered -20000 to -20999.
+M|What is a package?|A specification and body grouping related procedures, functions and variables.
+M|BEFORE vs AFTER triggers?|BEFORE can validate or change new values. AFTER acts once the row is changed.
+H|What is a collection in PL/SQL?|An associative array, nested table or VARRAY.
+H|What does SAVE EXCEPTIONS do?|Lets FORALL continue past failures and report them afterwards.
+# *Stored procedures and transactions
+E|What do COMMIT and ROLLBACK do?|COMMIT makes changes permanent. ROLLBACK undoes uncommitted ones.
+E|What is a savepoint?|A marker you can roll back to without undoing the whole transaction.
+M|What is a dirty read?|Reading another transaction's uncommitted change.
+M|What is a non-repeatable read?|Reading a row twice and getting different values.
+M|What is a phantom read?|A repeated query returns new or missing rows.
+H|Optimistic vs pessimistic locking?|Optimistic checks for conflicts at write time. Pessimistic locks up front.
+H|What is MVCC?|Keeping row versions so readers and writers do not block each other.
+H|What makes a procedure idempotent?|Running it again with the same input leaves the same result.
+# *Keys and normalisation
+E|Primary key vs unique key?|A table has one primary key, never NULL. It can have several unique keys.
+E|What is a foreign key?|A column that references a key in a table, enforcing valid links.
+E|DELETE vs TRUNCATE vs DROP?|DELETE removes chosen rows, TRUNCATE empties the table, DROP removes the table.
+M|What is first normal form?|Each column holds single values with no repeating groups.
+M|What is second normal form?|1NF with no column depending on only part of a composite key.
+M|What is third normal form?|2NF with no non-key column depending on another non-key column.
+H|When would you denormalise?|To cut costly joins in read-heavy work, accepting duplicated data.
+# Selects
+M|Show customers whose city is not Pune, including unknown cities|SELECT name FROM customers WHERE city IS DISTINCT FROM 'Pune'
+M|Show order id and 'closed' for cancelled or returned orders, else 'valid'|SELECT id,CASE WHEN status IN ('cancelled','returned') THEN 'closed' ELSE 'valid' END FROM orders
+M|Show order ids placed in the first quarter of 2025|SELECT id FROM orders WHERE order_date>=DATE '2025-01-01' AND order_date<DATE '2025-04-01'
+M|Show each customer name and city, showing 'Unknown' for no city|SELECT name,COALESCE(city,'Unknown') FROM customers
+M|Show order_id, product_id and discount percent for items sold below list price, 1 decimal|SELECT i.order_id,i.product_id,ROUND(100.0*(p.price-i.unit_price)/p.price,1) FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.unit_price<p.price
+H|Show page 2 of products, 2 per page, dearest first, ties by id|SELECT name FROM products ORDER BY price DESC,id LIMIT 2 OFFSET 2;;
+# Aggregate functions
+M|Show each status with its order count and share of all orders, 1 decimal|SELECT status,COUNT(*),ROUND(100.0*COUNT(*)/(SELECT COUNT(*) FROM orders),1) FROM orders GROUP BY status
+M|Show total delivered revenue|SELECT SUM(i.qty*i.unit_price) FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered'
+M|Show month number and delivered revenue|SELECT EXTRACT(MONTH FROM o.order_date),SUM(i.qty*i.unit_price) FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered' GROUP BY 1
+M|Show average delivered order value|SELECT AVG(t) FROM (SELECT SUM(i.qty*i.unit_price) t FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered' GROUP BY o.id) x
+M|Show customer_id with at least 3 delivered orders|SELECT customer_id FROM orders WHERE status='delivered' GROUP BY customer_id HAVING COUNT(*)>=3
+M|Show product_id and number of distinct orders containing it|SELECT product_id,COUNT(DISTINCT order_id) FROM order_items GROUP BY product_id
+M|Show each login date with the number of distinct users|SELECT login_date,COUNT(DISTINCT user_id) FROM logins GROUP BY login_date
+M|Find user and date combinations logged more than once|SELECT user_id,login_date FROM logins GROUP BY user_id,login_date HAVING COUNT(*)>1
+H|In one row per month, count delivered and not delivered orders|SELECT EXTRACT(MONTH FROM order_date),COUNT(*) FILTER (WHERE status='delivered'),COUNT(*) FILTER (WHERE status<>'delivered') FROM orders GROUP BY 1
+H|Show customer_id where every order was delivered|SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(*)=COUNT(*) FILTER (WHERE status='delivered')
+H|Show product_id whose quantity sold in delivered orders is above 2|SELECT i.product_id FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered' GROUP BY i.product_id HAVING SUM(i.qty)>2
+H|Show the cancellation rate as a percentage, 1 decimal|SELECT ROUND(100.0*AVG(CASE WHEN status='cancelled' THEN 1 ELSE 0 END),1) FROM orders
+H|Show order_id of orders with more than one distinct product category|SELECT i.order_id FROM order_items i JOIN products p ON p.id=i.product_id GROUP BY i.order_id HAVING COUNT(DISTINCT p.category)>1
+# Joins
+M|Show customers who have never ordered, using a join|SELECT c.name FROM customers c LEFT JOIN orders o ON o.customer_id=c.id WHERE o.id IS NULL
+M|Show products that have never been ordered|SELECT p.name FROM products p LEFT JOIN order_items i ON i.product_id=p.id WHERE i.order_id IS NULL
+M|Show each customer name with delivered order count, including zero|SELECT c.name,COUNT(o.id) FROM customers c LEFT JOIN orders o ON o.customer_id=c.id AND o.status='delivered' GROUP BY c.id,c.name
+M|Show customer name and total delivered spend|SELECT c.name,SUM(i.qty*i.unit_price) FROM customers c JOIN orders o ON o.customer_id=c.id JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='delivered' GROUP BY c.id,c.name
+M|Show category and delivered revenue|SELECT p.category,SUM(i.qty*i.unit_price) FROM customers c JOIN orders o ON o.customer_id=c.id JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='delivered' GROUP BY p.category
+M|Show city and delivered revenue, labelling missing city 'Unknown'|SELECT COALESCE(c.city,'Unknown'),SUM(i.qty*i.unit_price) FROM customers c JOIN orders o ON o.customer_id=c.id JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='delivered' GROUP BY 1
+M|Show customers who bought a Laptop in a delivered order|SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id=c.id JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE p.name='Laptop' AND o.status='delivered'
+H|Show every customer with delivered spend, using 0 when none|SELECT c.name,COALESCE(SUM(i.qty*i.unit_price),0) FROM customers c LEFT JOIN orders o ON o.customer_id=c.id AND o.status='delivered' LEFT JOIN order_items i ON i.order_id=o.id GROUP BY c.id,c.name
+H|Show pairs of product ids bought in the same order, with times bought together|SELECT a.product_id,b.product_id,COUNT(*) FROM order_items a JOIN order_items b ON a.order_id=b.order_id AND a.product_id<b.product_id GROUP BY 1,2
+H|Show customers who bought from at least 2 categories|SELECT c.name FROM customers c JOIN orders o ON o.customer_id=c.id JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id GROUP BY c.id,c.name HAVING COUNT(DISTINCT p.category)>=2
+H|Show pairs of customer names from the same city, lower id first|SELECT a.name,b.name FROM customers a JOIN customers b ON a.city=b.city AND a.id<b.id
+H|Show user and date where the user also logged in the next day|SELECT DISTINCT a.user_id,a.login_date FROM logins a JOIN logins b ON b.user_id=a.user_id AND b.login_date=a.login_date+1
+H|Show each customer and product category combination never purchased|SELECT c.name,k.category FROM customers c CROSS JOIN (SELECT DISTINCT category FROM products) k WHERE NOT EXISTS (SELECT 1 FROM orders o JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.customer_id=c.id AND p.category=k.category)
+# Subqueries
+M|Show products priced above their category average|SELECT name FROM products p WHERE price>(SELECT AVG(price) FROM products x WHERE x.category=p.category)
+M|Show the most expensive product in each category|SELECT category,name FROM products p WHERE price=(SELECT MAX(price) FROM products x WHERE x.category=p.category)
+M|Show customers with a cancelled or returned order|SELECT name FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=c.id AND o.status<>'delivered')
+M|Show customers with no delivered order|SELECT name FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=c.id AND o.status='delivered')
+H|Show each customer's latest order id and date|SELECT customer_id,id,order_date FROM orders o WHERE order_date=(SELECT MAX(order_date) FROM orders x WHERE x.customer_id=o.customer_id)
+H|Show customers who bought every Furniture product except Lamp|SELECT name FROM customers c WHERE NOT EXISTS (SELECT 1 FROM products p WHERE p.category='Furniture' AND p.name<>'Lamp' AND NOT EXISTS (SELECT 1 FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.customer_id=c.id AND i.product_id=p.id))
+H|Show order_id whose value is above the average order value|SELECT order_id FROM order_items GROUP BY order_id HAVING SUM(qty*unit_price)>(SELECT AVG(t) FROM (SELECT SUM(qty*unit_price) t FROM order_items GROUP BY order_id) x)
+H|Show the second most expensive product in each category|SELECT category,name FROM products p WHERE (SELECT COUNT(DISTINCT price) FROM products x WHERE x.category=p.category AND x.price>p.price)=1
+H|Show other users who logged in on every date that user 4 did|SELECT DISTINCT user_id FROM logins u WHERE user_id<>4 AND NOT EXISTS (SELECT 1 FROM logins a WHERE a.user_id=4 AND NOT EXISTS (SELECT 1 FROM logins b WHERE b.user_id=u.user_id AND b.login_date=a.login_date))
+# CTEs
+M|Show customer_id spending above the average customer's delivered spend|WITH s AS (SELECT o.customer_id cid,SUM(i.qty*i.unit_price) spend FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered' GROUP BY 1) SELECT cid FROM s WHERE spend>(SELECT AVG(spend) FROM s)
+M|Show the month with the highest delivered revenue|WITH m AS (SELECT EXTRACT(MONTH FROM o.order_date) mo,SUM(i.qty*i.unit_price) rev FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered' GROUP BY 1) SELECT mo FROM m ORDER BY rev DESC LIMIT 1;
+H|Show month, delivered revenue and change from the previous month|WITH m AS (SELECT EXTRACT(MONTH FROM o.order_date) mo,SUM(i.qty*i.unit_price) rev FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered' GROUP BY 1) SELECT mo,rev,rev-LAG(rev) OVER (ORDER BY mo) FROM m
+H|Show month and cumulative delivered revenue|WITH m AS (SELECT EXTRACT(MONTH FROM o.order_date) mo,SUM(i.qty*i.unit_price) rev FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='delivered' GROUP BY 1) SELECT mo,SUM(rev) OVER (ORDER BY mo) FROM m
+H|Show each user's longest streak of consecutive login days|WITH d AS (SELECT DISTINCT user_id,login_date FROM logins), g AS (SELECT user_id,login_date,login_date-CAST(ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY login_date) AS INT) grp FROM d), k AS (SELECT user_id,COUNT(*) n FROM g GROUP BY user_id,grp) SELECT user_id,MAX(n) FROM k GROUP BY user_id
+H|Show users with a login streak of at least 3 days|WITH d AS (SELECT DISTINCT user_id,login_date FROM logins), g AS (SELECT user_id,login_date,login_date-CAST(ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY login_date) AS INT) grp FROM d) SELECT DISTINCT user_id FROM g GROUP BY user_id,grp HAVING COUNT(*)>=3
+H|Show start and end date of every login streak per user|WITH d AS (SELECT DISTINCT user_id,login_date FROM logins), g AS (SELECT user_id,login_date,login_date-CAST(ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY login_date) AS INT) grp FROM d) SELECT user_id,MIN(login_date),MAX(login_date) FROM g GROUP BY user_id,grp
+H|Show every date from 1 to 5 June 2025 that user 1 did not log in|WITH RECURSIVE c(d) AS (SELECT DATE '2025-06-01' UNION ALL SELECT d+1 FROM c WHERE d<DATE '2025-06-05') SELECT d FROM c WHERE NOT EXISTS (SELECT 1 FROM logins l WHERE l.user_id=1 AND l.login_date=c.d)
+H|Show months 1 to 6 with delivered order counts, including zero|WITH RECURSIVE n(m) AS (SELECT 1 UNION ALL SELECT m+1 FROM n WHERE m<6) SELECT m,COUNT(o.id) FROM n LEFT JOIN orders o ON EXTRACT(MONTH FROM o.order_date)=n.m AND o.status='delivered' GROUP BY m
+# Window and partition
+M|Show each order id with its order number for that customer by date|SELECT id,ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date,id) FROM orders
+M|Show each customer's first order id|SELECT customer_id,id FROM orders QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date,id)=1
+M|Show order id and days since that customer's previous order|SELECT id,order_date-LAG(order_date) OVER (PARTITION BY customer_id ORDER BY order_date,id) FROM orders
+H|Show customer_id and days between first and second order|SELECT customer_id,nxt-order_date FROM (SELECT customer_id,order_date,LEAD(order_date) OVER w nxt,ROW_NUMBER() OVER w rn FROM orders WINDOW w AS (PARTITION BY customer_id ORDER BY order_date,id)) x WHERE rn=1 AND nxt IS NOT NULL
+H|Show category, product and delivered revenue for the best seller in each category|SELECT p.category,p.name,SUM(i.qty*i.unit_price) FROM customers c JOIN orders o ON o.customer_id=c.id JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='delivered' GROUP BY p.category,p.id,p.name QUALIFY RANK() OVER (PARTITION BY p.category ORDER BY SUM(i.qty*i.unit_price) DESC)=1
+H|Show customer name, delivered spend and spend rank|SELECT c.name,SUM(i.qty*i.unit_price),RANK() OVER (ORDER BY SUM(i.qty*i.unit_price) DESC) FROM customers c JOIN orders o ON o.customer_id=c.id JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='delivered' GROUP BY c.id,c.name
+H|Show product name and share of its category's list price total, 1 decimal|SELECT name,ROUND(100.0*price/SUM(price) OVER (PARTITION BY category),1) FROM products
+H|Show user, date and days until the next distinct login|SELECT user_id,login_date,LEAD(login_date) OVER (PARTITION BY user_id ORDER BY login_date)-login_date FROM (SELECT DISTINCT user_id,login_date FROM logins) x
+H|Show order id and a running count of cancelled orders by date then id|SELECT id,COUNT(*) FILTER (WHERE status='cancelled') OVER (ORDER BY order_date,id) FROM orders
+H|Show order_id and value, with a 3-order moving average by order_id|SELECT order_id,SUM(qty*unit_price),AVG(SUM(qty*unit_price)) OVER (ORDER BY order_id ROWS 2 PRECEDING) FROM order_items GROUP BY order_id
+H|Show the latest order status for each customer|SELECT DISTINCT customer_id,LAST_VALUE(status) OVER (PARTITION BY customer_id ORDER BY order_date,id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM orders
+H|Show the price gap between each product and the next cheaper one in its category|SELECT name,price-LEAD(price) OVER (PARTITION BY category ORDER BY price DESC) FROM products
+H|Show customers whose order value rose compared with their previous order|SELECT DISTINCT customer_id FROM (SELECT o.customer_id,SUM(i.qty*i.unit_price) v,LAG(SUM(i.qty*i.unit_price)) OVER (PARTITION BY o.customer_id ORDER BY o.order_date,o.id) p FROM orders o JOIN order_items i ON i.order_id=o.id GROUP BY o.customer_id,o.id,o.order_date) x WHERE v>p
