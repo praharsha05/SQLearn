@@ -74,14 +74,8 @@ def matches_answer(mine, theirs, answer):
     a, b = clean(mine[1]), clean(theirs[1])
     if sorted(a) != sorted(b):
         return False
-    order = re.search(r"ORDER BY (\w+)(?: DESC)?(?: LIMIT \d+)?;$", answer)
-    if not order:
-        return True
-    col = order.group(1)
-    if col in mine[0] and col in theirs[0]:
-        x, y = mine[0].index(col), theirs[0].index(col)
-        return [r[x] for r in mine[1]] == [r[y] for r in theirs[1]]
-    return a == b
+    order = re.search(r"ORDER BY ([^()]+?)(?: LIMIT \d+)?(?: OFFSET \d+)?;$", answer)
+    return a == b if order else True
 
 
 def numbers(text):
@@ -187,7 +181,7 @@ else:
     with right:
         schema, solution = st.tabs(["Tables", "Solution"])
         with schema:
-            for name in ("employees", "departments"):
+            for name in ("employees", "departments", "customers", "products", "orders", "order_items", "logins"):
                 st.markdown(f"**{name}**")
                 table(run_sql(f"SELECT * FROM {name}"))
         with solution:
