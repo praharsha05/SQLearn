@@ -1,3 +1,4 @@
+import urllib.request
 import json
 import re
 import threading
@@ -138,7 +139,22 @@ def landing():
                       use_container_width=True)
 
 
+def count_visit():
+    """Adds 1 to the shared visit counter once per browser session and returns the total."""
+    if "visits" not in st.session_state:
+        try:
+            url = "https://abacus.jasoncameron.dev/hit/praharsha05-sqlearn/visits"
+            request = urllib.request.Request(url, headers={"User-Agent": "SQLearn"})
+            with urllib.request.urlopen(request, timeout=3) as response:
+                st.session_state.visits = json.load(response)["value"]
+        except Exception as error:  # the app must still load if the counter is down
+            print(f"Visit counter failed: {error}", flush=True)
+            st.session_state.visits = None
+    return st.session_state.visits
+
+
 st.set_page_config(page_title="Query Desk: SQL interview practice", page_icon="🗃️", layout="wide")
+visits = count_visit()
 state = st.session_state
 if "cur" not in state:
     start = st.query_params.get("q", "0")
@@ -150,6 +166,8 @@ if "cur" not in state:
 st.markdown(CSS, unsafe_allow_html=True)
 if state.view == "home":
     landing()
+    if visits is not None:
+        st.caption(f"👀 {visits:,} visits")
     st.stop()
 
 with st.sidebar:
