@@ -164,6 +164,12 @@ if "cur" not in state:
     state.view = "practice" if "q" in st.query_params else "home"
 
 st.markdown(CSS, unsafe_allow_html=True)
+st.markdown(
+    "<a href='https://www.instagram.com/analyst_shubhi/' target='_blank' rel='noopener noreferrer' "
+    "style='position:fixed;top:1rem;left:3.5rem;z-index:1000000;font-weight:600;text-decoration:none'>"
+    "📸 @analyst_shubhi</a>",
+    unsafe_allow_html=True,
+)
 if state.view == "home":
     landing()
     if visits is not None:
